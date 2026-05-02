@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+    <title>SentriGuard AI</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+```
+<style>
+    body {
+        font-family: 'Segoe UI';
+        background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+        color: white;
+        text-align: center;
+        padding: 20px;
+    }
+
+    .card {
+        background: rgba(255,255,255,0.1);
+        backdrop-filter: blur(10px);
+        padding: 20px;
+        border-radius: 15px;
+        width: 380px;
+        margin: auto;
+        margin-top: 20px;
+    }
+
+    textarea, input {
+        width: 90%;
+        padding: 10px;
+        margin: 8px;
+        border-radius: 8px;
+        border: none;
+    }
+
+    button {
+        padding: 8px 15px;
+        margin: 5px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: bold;
+    }
+
+    .green { background:#2ecc71; color:white; }
+    .red { background:#e74c3c; color:white; }
+    .purple { background:#9b59b6; color:white; }
+    .black { background:black; color:white; }
+
+    #loader {
+        display:none;
+    }
+
+    .history-box {
+        background:white;
+        color:black;
+        padding:10px;
+        margin:10px;
+        border-radius:10px;
+        text-align:left;
+    }
+
+    canvas {
+        background:white;
+        margin-top:20px;
+        border-radius:10px;
+    }
+</style>
+```
+
+</head>
+
+<body>
+
+<h1>🛡️ SentriGuard AI</h1>
+
+<div class="card">
+
+```
+<textarea id="message" placeholder="Enter job message/email..."></textarea>
+
+<button class="green" onclick="checkFraud()">Check</button>
+<button class="purple" onclick="loadHistory()">Show History</button>
+<button class="black" onclick="clearHistory()">Clear All</button>
+
+<div id="loader">⏳ Processing...</div>
+
+<h3 id="result"></h3>
+
+<hr>
+
+<h3>📷 Image Scan</h3>
+<input type="file" id="imageInput">
+<button onclick="checkImage()">Scan Image</button>
+
+<div id="imageResult"></div>
+
+<hr>
+
+<div id="history"></div>
+
+<canvas id="chart"></canvas>
+```
+
+</div>
+
+<script>
+let chart;
+
+// TEXT PREDICTION
+async function checkFraud() {
+    loader.style.display = "block";
+
+    let res = await fetch("http://127.0.0.1:8000/api/predict/", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({message: message.value})
+    });
+
+    let data = await res.json();
+    loader.style.display = "none";
+
+    let color = data.prediction === "Fraud" ? "red" : "green";
+
+    result.innerHTML = `<span class="${color}">
+        ${data.prediction} (${data.confidence})
+    </span>`;
+}
+
+
+// IMAGE PREDICTION
+async function checkImage() {
+    let file = imageInput.files[0];
+
+    let formData = new FormData();
+    formData.append("image", file);
+
+    let res = await fetch("http://127.0.0.1:8000/api/image/", {
+        method: "POST",
+        body: formData
+    });
+
+    let data = await res.json();
+
+    imageResult.innerHTML = `
+        <b>Text:</b> ${data.extracted_text}<br>
+        <b>${data.prediction}</b> (${data.confidence})
+    `;
+}
+
+
+// LOAD HISTORY (FIXED)
+async function loadHistory() {
+    let res = await fetch("http://127.0.0.1:8000/api/history/");
+    let data = await res.json();
+
+    let historyDiv = document.getElementById("history");
+
+    historyDiv.innerHTML = "<h3>History</h3>";
+
+    let g = 0, f = 0;
+
+    if(data.length === 0){
+        historyDiv.innerHTML += "<p>No history available</p>";
+        return;
+    }
+
+    data.forEach(item => {
+
+        let border = item.result === "Fraud" ? "#e74c3c" : "#2ecc71";
+
+        historyDiv.innerHTML += `
+            <div class="history-box" style="border-left:6px solid ${border}">
+                <b>${item.message}</b><br>
+                Result: ${item.result} (${item.confidence})<br>
+
+                <button onclick="deleteItem(${item.id})" class="red">
+                    Delete
+                </button>
+            </div>
+        `;
+
+        if(item.result === "Genuine") g++;
+        else f++;
+    });
+
+    drawChart(g, f);
+}
+
+
+// DELETE ONE
+async function deleteItem(id){
+    await fetch(`http://127.0.0.1:8000/api/delete/${id}/`, {
+        method:"DELETE"
+    });
+
+    loadHistory();
+}
+
+
+// CLEAR ALL
+async function clearHistory(){
+    await fetch("http://127.0.0.1:8000/api/clear/", {
+        method:"DELETE"
+    });
+
+    loadHistory();
+}
+
+
+// CHART
+function drawChart(g,f){
+    let ctx = document.getElementById("chart");
+
+    if(chart) chart.destroy();
+
+    chart = new Chart(ctx,{
+        type:'pie',
+        data:{
+            labels:['Genuine','Fraud'],
+            datasets:[{
+                data:[g,f],
+                backgroundColor:['#2ecc71','#e74c3c']
+            }]
+        }
+    });
+}
+</script>
+
+</body>
+</html>
